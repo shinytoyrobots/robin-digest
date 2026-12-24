@@ -16,6 +16,9 @@ HTTP only (no stdio transport). Served via Express.
 ## Access
 Repo is public; the pages are private. Cloudflare Access covers `/digests`, `/dailydirection`, `/sources` and their subpaths, but not `/admin` or new top-level paths. Everything except `/` goes through `requireOwner` in `src/auth.ts`; mount private browser APIs under a covered path. Never commit topic names, vault content or unpublished titles.
 
+## Work context
+`src/context/` reads Rutter session notes from the vault. Questions change only when a whole batch publishes or the owner acts; never write partial results to `ctx_questions`. The extraction prompt is `pipelines/context/extraction.yaml`.
+
 ## Verification
 Run `npm test` on Node 22 (production's version); `better-sqlite3` 11 can crash intermittently on Node 24.
 After changes: trigger pipeline manually, check `/digests` and `/dailydirection` pages.

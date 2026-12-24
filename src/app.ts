@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { requireOwner, privateHeaders } from "./auth.js";
 import { createServer } from "./server.js";
+import { contextRouter } from "./routes/context.js";
 import { digestsRouter } from "./routes/digests.js";
 import { directionRouter } from "./routes/direction.js";
 import { adminRouter, sourcesPageRouter } from "./routes/admin.js";
@@ -26,6 +27,7 @@ app.get("/", (_req, res) => {
 
 app.use(requireOwner);
 
+app.use(contextRouter);
 app.use(digestsRouter);
 app.use(directionRouter);
 app.use(sourcesPageRouter);

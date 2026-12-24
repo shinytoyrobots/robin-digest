@@ -21,7 +21,7 @@ const SECTION_FEEDS: { url: string; category: "fiction" | "non-fiction" }[] = [
 
 // --- Knowledge vault ---
 const VAULT_REPO = "shinytoyrobots/knowledge-vault";
-const VAULT_BASE = `https://api.github.com/repos/${VAULT_REPO}`;
+export const VAULT_BASE = `https://api.github.com/repos/${VAULT_REPO}`;
 const VAULT_API = `${VAULT_BASE}/contents`;
 
 const VAULT_FICTION_POOLS = [
@@ -52,7 +52,7 @@ function isCommentable(url: string): boolean {
 // Writing cache is considered fresh if populated within this window
 const WRITING_CACHE_TTL_HOURS = 24;
 
-function vaultHeaders(accept = "application/vnd.github+json"): Record<string, string> {
+export function vaultHeaders(accept = "application/vnd.github+json"): Record<string, string> {
   const headers: Record<string, string> = { "Accept": accept, "User-Agent": "robin-digest" };
   if (config.githubToken) headers["Authorization"] = `Bearer ${config.githubToken}`;
   return headers;
