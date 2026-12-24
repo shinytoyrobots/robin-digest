@@ -112,6 +112,16 @@ function initSchema(db: Database.Database): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS publications (
+      url TEXT PRIMARY KEY,
+      source TEXT NOT NULL,
+      title TEXT NOT NULL,
+      title_key TEXT NOT NULL,
+      published_at TEXT,
+      last_verified_at TEXT NOT NULL,
+      withdrawn_at TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS deleted_sources (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       pipeline_id TEXT NOT NULL,
@@ -138,6 +148,7 @@ function initSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_direction_feedback_created_at ON direction_feedback(created_at);
     CREATE INDEX IF NOT EXISTS idx_deleted_sources_deleted_at ON deleted_sources(deleted_at);
     CREATE INDEX IF NOT EXISTS idx_direction_songs_direction_id ON direction_songs(direction_id);
+    CREATE INDEX IF NOT EXISTS idx_publications_title_key ON publications(title_key);
     CREATE INDEX IF NOT EXISTS idx_direction_songs_track_id ON direction_songs(track_id);
   `);
 
@@ -185,6 +196,14 @@ function initSchema(db: Database.Database): void {
   }
   if (!sourceColumns.has("enabled_at")) {
     db.exec("ALTER TABLE sources ADD COLUMN enabled_at TEXT");
+  }
+
+  // Rows cached before this column existed have unknown status, so they default to unpublished
+  const hasPublished = db.prepare(
+    "SELECT COUNT(*) as c FROM pragma_table_info('writing_cache') WHERE name = 'published'"
+  ).get() as { c: number };
+  if (hasPublished.c === 0) {
+    db.exec("ALTER TABLE writing_cache ADD COLUMN published INTEGER NOT NULL DEFAULT 0");
   }
 
   db.exec(`
@@ -280,6 +299,12 @@ export function runDataMigrations(): void {
     })();
     console.error("[migration] pipeline_rename_2026_03 complete");
   }
+}
+
+/** Closes the connection so a test can reopen the same file. */
+export function closeDb(): void {
+  db?.close();
+  db = null;
 }
 
 export function upsertPipelines(configs: PipelineConfig[]): void {

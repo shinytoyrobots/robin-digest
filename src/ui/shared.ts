@@ -1,4 +1,5 @@
 import express from "express";
+import { localDay } from "../lib/time.js";
 import { getSetting, setSetting } from "../db.js";
 
 export function esc(s: string): string {
@@ -6,7 +7,7 @@ export function esc(s: string): string {
 }
 
 export function getTodayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localDay();
 }
 
 export function formatDate(iso: string): string {

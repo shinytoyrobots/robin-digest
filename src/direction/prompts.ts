@@ -82,6 +82,7 @@ TRUST RULES (non-negotiable):
 - Lead with value to the author and community. Test: "Would Robin write this if it were never reciprocated?" If no, omit it.
 - NO ASK and NO LINK to Robin's work in the draft. No CTA. Link-dropping is forbidden — return traffic comes only from a name and a thought worth following.
 - SHOW, DON'T CREDENTIAL: expertise must be inferable from what the comment NOTICES. Never write "As a PM" / "As someone who works in X".
+- Material marked [UNPUBLISHED] may inform regular suggestions, but NEVER name, quote, paraphrase or allude to it in an engage draft: drafts are posted publicly, and some of these stories are under anonymous judging. Never suggest publishing or sharing an [UNPUBLISHED] piece.
 - Where a connection to something Robin has ALREADY written is genuine, the draft may reference that IDEA in passing as a peer's perspective — but must NOT paste a URL or say "check out my piece".
 
 CHANNEL — set the "channel" field:
@@ -127,10 +128,11 @@ No markdown, no preamble, no explanation — just the JSON array.`;
     const fiction = context.recentWritings.filter((w) => w.category === "fiction");
     const nonFiction = context.recentWritings.filter((w) => w.category === "non-fiction");
 
-    const publishedNonFiction = nonFiction.filter((w) => !isVault(w));
-    const vaultNonFiction = nonFiction.filter(isVault);
-    const publishedFiction = fiction.filter((w) => !isVault(w));
-    const vaultFiction = fiction.filter(isVault);
+    const publishedNonFiction = nonFiction.filter((w) => !isVault(w) && w.published);
+    const vaultNonFiction = nonFiction.filter((w) => isVault(w) && w.published);
+    const publishedFiction = fiction.filter((w) => !isVault(w) && w.published);
+    const vaultFiction = fiction.filter((w) => isVault(w) && w.published);
+    const unpublished = context.recentWritings.filter((w) => !w.published);
 
     if (publishedNonFiction.length > 0) {
       parts.push("## [INTERNAL] Recently published non-fiction (robin-cannon.com)");
@@ -151,9 +153,15 @@ No markdown, no preamble, no explanation — just the JSON array.`;
       }
     }
     if (vaultFiction.length > 0) {
-      parts.push("\n## [INTERNAL] Fiction vault (previously published shorts, flash fiction, world-building — already out in the world, do NOT suggest publishing)");
+      parts.push("\n## [INTERNAL] Fiction vault (previously published shorts and flash fiction — already out in the world, do NOT suggest publishing)");
       for (const w of vaultFiction) {
         parts.push(`### ${w.title}\n\n${w.excerpt}`);
+      }
+    }
+    if (unpublished.length > 0) {
+      parts.push("\n## [INTERNAL] [UNPUBLISHED] Work not cleared for public mention (drafts, submissions, stories out for judging, world notes)");
+      for (const w of unpublished) {
+        parts.push(`### ${w.title} (${w.category})\n\n${w.excerpt}`);
       }
     }
   }

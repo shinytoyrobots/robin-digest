@@ -7,6 +7,7 @@
     "build": "tsc",
     "dev": "tsx src/http.ts",
     "start": "node dist/http.js",
+    "test": "tsx --test test/*.test.ts",
     "test:spotify": "tsx scripts/test-spotify.ts"
   },
   "dependencies": {

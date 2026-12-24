@@ -1,7 +1,8 @@
 import { getDb } from "../db.js";
 import { generateTextWithUsage } from "../lib/claude.js";
 import { config } from "../config.js";
-import { gatherContext } from "./gatherer.js";
+import { gatherContext, type GatheredContext } from "./gatherer.js";
+import { titleKey } from "./publications.js";
 import { pickRandomAngle, buildPrompt } from "./prompts.js";
 
 export type Track = "professional" | "fiction";
@@ -38,6 +39,18 @@ function parseResponse(raw: string): Suggestion[] {
       draft: item.draft ? String(item.draft) : undefined,
       channel: item.channel ? String(item.channel) : undefined,
     };
+  });
+}
+
+/** Backstop for the prompt rule: an engage draft that names unpublished work must never reach the copy button. */
+export function dropLeakyDrafts(suggestions: Suggestion[], writings: GatheredContext["recentWritings"]): Suggestion[] {
+  const titles = writings.filter((w) => !w.published).map((w) => titleKey(w.title));
+  return suggestions.filter((s) => {
+    if (s.category !== "engage" || !s.draft) return true;
+    const draft = ` ${titleKey(s.draft)} `;
+    const leaked = titles.some((t) => t && draft.includes(` ${t} `));
+    if (leaked) console.error("[direction] Dropped an engage draft that names unpublished work");
+    return !leaked;
   });
 }
 
@@ -80,6 +93,8 @@ export async function generateDailyDirection(modelOverride?: string): Promise<nu
       suggestions = [{ title: "Daily Direction", body: raw.slice(0, 500), source_refs: [], category: "creative", track: "professional" }];
     }
   }
+
+  suggestions = dropLeakyDrafts(suggestions, context.recentWritings);
 
   const contextSummary = [
     context.recentWritings.length > 0 ? `${context.recentWritings.length} writings` : null,
