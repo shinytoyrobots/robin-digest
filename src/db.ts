@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
 import { config } from "./config.js";
+import { initContextSchema } from "./context/schema.js";
 import type { PipelineConfig } from "./types.js";
 
 let db: Database.Database | null = null;
@@ -212,6 +213,8 @@ function initSchema(db: Database.Database): void {
       value TEXT NOT NULL
     );
   `);
+
+  initContextSchema(db);
 
   // FTS table — created separately since virtual tables don't support IF NOT EXISTS in all builds
   const ftsExists = db.prepare(

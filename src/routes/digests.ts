@@ -2,6 +2,7 @@ import express from "express";
 import { getDb, getSetting } from "../db.js";
 import { runAllPipelines } from "../pipeline/runner.js";
 import { isFeaturePaused, createPauseRouter } from "../ui/shared.js";
+import { contextSection } from "./context.js";
 import { renderDigestsPage } from "../ui/digests.html.js";
 
 export const digestsRouter = express.Router();
@@ -47,7 +48,7 @@ digestsRouter.get("/digests", (req, res) => {
 
   res.type("html").send(renderDigestsPage(
     todayDigests, yesterdayDigests, snippetsByDigest,
-    digestPaused, digestPausedUntil, notice
+    digestPaused, digestPausedUntil, notice, contextSection("digests")
   ));
 });
 

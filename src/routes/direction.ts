@@ -3,6 +3,7 @@ import { getDb, getSetting } from "../db.js";
 import { generateDailyDirection } from "../direction/generator.js";
 import { createPauseRouter } from "../ui/shared.js";
 import { renderDirectionPage, renderHistorySection, type DirectionRow, type TokenAvg } from "../ui/direction.html.js";
+import { contextSection } from "./context.js";
 import type { StoredSong } from "../direction/spotify.js";
 
 export const directionRouter = express.Router();
@@ -99,7 +100,7 @@ directionRouter.get("/dailydirection", (req, res) => {
   }
 
   const historyHtml = renderHistorySection(pastDirections, feedbackByDirection);
-  res.type("html").send(renderDirectionPage(direction ?? null, feedbackMap, historyHtml, notice, dirPausedUntil, avgTokens, song));
+  res.type("html").send(renderDirectionPage(direction ?? null, feedbackMap, historyHtml, notice, dirPausedUntil, avgTokens, song, contextSection("dailydirection")));
 });
 
 directionRouter.get("/dailydirection/latest-timestamp", (_req, res) => {

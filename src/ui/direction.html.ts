@@ -1,4 +1,5 @@
 import { esc, getTodayIso, renderSourceRefs, SHARED_CSS, FONT_LINK } from "./shared.js";
+import { CONTEXT_CSS } from "./context.html.js";
 import type { Suggestion, Track } from "../direction/generator.js";
 import type { StoredSong } from "../direction/spotify.js";
 
@@ -180,7 +181,8 @@ export function renderDirectionPage(
   notice?: string,
   dirPausedUntil?: string | null,
   avgTokens?: TokenAvg | null,
-  song?: StoredSong | null
+  song?: StoredSong | null,
+  contextHtml = ""
 ): string {
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long", month: "long", day: "numeric", year: "numeric",
@@ -270,7 +272,7 @@ export function renderDirectionPage(
   return `<!DOCTYPE html><html><head><title>Daily Direction</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${FONT_LINK}
-<style>${PAGE_CSS}</style></head><body>
+<style>${PAGE_CSS}${CONTEXT_CSS}</style></head><body>
 <h1>Daily Direction</h1>
 <p class="date">${esc(today)}</p>
 ${notice === "generating" ? `<div class="notice">New direction generating — refresh in a moment.</div>` : ""}
@@ -284,6 +286,7 @@ ${notice === "generating" ? `<div class="notice">New direction generating — re
   </form>
   <div class="pause-ctrl">${pauseCtrl}</div>
 </div>
+${contextHtml}
 ${suggestionsHtml}
 ${song ? renderSongCard(song) : ""}
 ${historyHtml}

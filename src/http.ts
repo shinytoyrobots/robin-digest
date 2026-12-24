@@ -2,6 +2,7 @@ import cron from "node-cron";
 import { app } from "./app.js";
 import { config, loadPipelineConfigs } from "./config.js";
 import { getDb, upsertPipelines, runDataMigrations } from "./db.js";
+import { checkContext, hasDueWork } from "./context/importer.js";
 import { runAllPipelines } from "./pipeline/runner.js";
 import { generateDailyDirection } from "./direction/generator.js";
 import { generateSongRecommendation } from "./direction/spotify.js";
@@ -24,6 +25,7 @@ if (cron.validate(config.cronSchedule)) {
       return;
     }
     console.error(`[cron] Scheduled run starting`);
+    await checkContext({ force: true });
     try {
       const results = await runAllPipelines();
       console.error(`[cron] Completed: ${results.length} pipelines`);
@@ -41,6 +43,7 @@ if (cron.validate(config.directionCron)) {
       return;
     }
     console.error(`[cron] Daily direction generation starting`);
+    await checkContext({ force: true });
     try {
       const id = await generateDailyDirection();
       console.error(`[cron] Daily direction generated: #${id}`);
@@ -66,6 +69,9 @@ cron.schedule("0 3 * * *", () => {
     console.error("[cron] Stale cleanup error:", err);
   }
 }, { timezone: config.cronTimezone });
+
+// Finish retries and interrupted imports even when no page is open
+setInterval(() => { if (hasDueWork()) void checkContext(); }, 60 * 1000);
 
 // --- Start ---
 

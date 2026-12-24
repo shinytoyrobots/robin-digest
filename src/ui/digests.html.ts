@@ -1,5 +1,7 @@
 import { esc, formatDate, getTodayIso, SHARED_CSS, FONT_LINK } from "./shared.js";
 
+import { CONTEXT_CSS } from "./context.html.js";
+
 type DigestRow = { id: number; pipeline_id: string; title: string; created_at: string; pipeline_name: string };
 type SnippetRow = { key_insight: string; source_name: string; source_url: string; is_fresh: number };
 
@@ -37,7 +39,8 @@ export function renderDigestsPage(
   snippetsByDigest: Map<number, SnippetRow[]>,
   digestPaused: boolean,
   digestPausedUntil: string | null,
-  notice?: string
+  notice?: string,
+  contextHtml = ""
 ): string {
   const todayIso = getTodayIso();
 
@@ -65,7 +68,7 @@ export function renderDigestsPage(
   return `<!DOCTYPE html><html><head><title>Daily Digests</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${FONT_LINK}
-<style>${PAGE_CSS}</style></head><body>
+<style>${PAGE_CSS}${CONTEXT_CSS}</style></head><body>
 <h1>Daily Digests</h1>
 <p class="subtitle">Key insights curated daily from newsletters and blogs</p>
 ${notice === "refresh_queued" ? `<div class="notice">Refresh queued — check back in a few minutes.</div>` : ""}
@@ -73,6 +76,7 @@ ${notice === "refresh_queued" ? `<div class="notice">Refresh queued — check ba
   <form method="POST" action="/digests/refresh" style="margin:0"><button type="submit" class="btn-action">&#8635; Refresh</button></form>
   <div class="pause-ctrl">${pauseCtrl}</div>
 </div>
+${contextHtml}
 ${body}
 <div class="footer">Generated at 3:00 AM CT &middot; <a href="/">robin-cannon.dev</a></div>
 <script>
