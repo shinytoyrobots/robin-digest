@@ -2,9 +2,10 @@ import { config } from "../config.js";
 import { getDb, getSetting } from "../db.js";
 import { parseFeed } from "../lib/rss.js";
 import { stripHtml } from "../lib/html.js";
+import { getRestrictedTitles, isPublicVaultFile, storeFeedItems, syncPublications, titleKey } from "./publications.js";
 
 export interface GatheredContext {
-  recentWritings: { title: string; url: string; category: "fiction" | "non-fiction"; excerpt: string }[];
+  recentWritings: { title: string; url: string; category: "fiction" | "non-fiction"; excerpt: string; published: boolean }[];
   recentDigestSnippets: { insight: string; source: string; source_url: string; commentable: boolean; published_at: string | null; pipeline_id: string }[];
   recentFeedback: { reaction: string; suggestion_title: string; note?: string }[];
   missionStatement: string | null;
@@ -24,16 +25,15 @@ const VAULT_BASE = `https://api.github.com/repos/${VAULT_REPO}`;
 const VAULT_API = `${VAULT_BASE}/contents`;
 
 const VAULT_FICTION_POOLS = [
-  "Fiction/Standalone/Flash",
-  "Fiction/Standalone/Flash/Ripper and Rayne",
-  "Fiction/StaticDrift/Shorts/Finals",
+  "Fiction/Standalone/Flash/Published",
+  "Fiction/Standalone/Flash/Published/Ripper and Rayne",
+  "Fiction/StaticDrift/Shorts/Drafts/Finals", // mixed: published, submitted and out for judging
   "Fiction/StaticDrift/GlobalBible/Themes and Philosophies",
 ];
 
 const VAULT_NONFICTION_POOLS = [
   "Non-Fiction/Field Notes",
   "Non-Fiction/Signals",
-  "Non-Fiction/For submission",
 ];
 
 // Non-content files to skip when listing vault pools
@@ -121,11 +121,11 @@ async function fetchWritingsWithContent(): Promise<GatheredContext["recentWritin
     // Return cached writings if they were fetched within the TTL window
     const cachedRows = db
       .prepare(
-        `SELECT url, title, category, content, fetched_at FROM writing_cache
+        `SELECT url, title, category, content, published, fetched_at FROM writing_cache
          WHERE fetched_at > datetime('now', '-${WRITING_CACHE_TTL_HOURS} hours')
          ORDER BY fetched_at DESC`
       )
-      .all() as { url: string; title: string; category: string; content: string; fetched_at: string }[];
+      .all() as { url: string; title: string; category: string; content: string; published: number; fetched_at: string }[];
 
     if (cachedRows.length > 0) {
       console.error(`[direction] Writing cache hit (${cachedRows.length} entries)`);
@@ -134,10 +134,12 @@ async function fetchWritingsWithContent(): Promise<GatheredContext["recentWritin
         url: r.url,
         category: r.category as "fiction" | "non-fiction",
         excerpt: r.content,
+        published: r.published === 1,
       }));
     }
 
     // Cache is stale — fetch fresh from RSS feeds
+    await syncPublications();
     type RawArticle = { url: string; title: string; published_at?: string; content: string; category: "fiction" | "non-fiction" };
 
     const results = await Promise.allSettled(
@@ -165,6 +167,8 @@ async function fetchWritingsWithContent(): Promise<GatheredContext["recentWritin
         (article.category === "fiction" ? fiction : nonFiction).push(article);
       }
     }
+
+    storeFeedItems([...fiction, ...nonFiction]);
 
     const byDate = (a: RawArticle, b: RawArticle) => {
       const da = a.published_at ? new Date(a.published_at).getTime() : 0;
@@ -214,8 +218,9 @@ async function fetchWritingsWithContent(): Promise<GatheredContext["recentWritin
     db.prepare(`DELETE FROM writing_cache WHERE url NOT IN (${placeholders})`).run(...currentUrls);
 
     const insert = db.prepare(
-      "INSERT OR REPLACE INTO writing_cache (url, title, category, content, fetched_at) VALUES (?, ?, ?, ?, datetime('now'))"
+      "INSERT OR REPLACE INTO writing_cache (url, title, category, content, published, fetched_at) VALUES (?, ?, ?, ?, ?, datetime('now'))"
     );
+    const restricted = new Set(getRestrictedTitles().map(titleKey));
     db.transaction(() => {
       for (const article of selected) {
         if (article.content) {
@@ -223,7 +228,10 @@ async function fetchWritingsWithContent(): Promise<GatheredContext["recentWritin
             article.category === "fiction"
               ? truncateToWords(article.content, 500)
               : truncateToWords(article.content, 250, 250);
-          insert.run(article.url, article.title, article.category, excerpt);
+          const published = article.url.startsWith("vault:")
+            ? isPublicVaultFile(article.url.slice("vault:".length))
+            : !restricted.has(titleKey(article.title));
+          insert.run(article.url, article.title, article.category, excerpt, published ? 1 : 0);
         }
       }
     })();
@@ -231,14 +239,15 @@ async function fetchWritingsWithContent(): Promise<GatheredContext["recentWritin
     console.error(`[direction] Writing cache refreshed (${rssSelected.length} RSS + ${vaultArticles.length} vault)`);
 
     const rows = db
-      .prepare(`SELECT url, title, category, content FROM writing_cache WHERE url IN (${placeholders})`)
-      .all(...currentUrls) as { url: string; title: string; category: string; content: string }[];
+      .prepare(`SELECT url, title, category, content, published FROM writing_cache WHERE url IN (${placeholders})`)
+      .all(...currentUrls) as { url: string; title: string; category: string; content: string; published: number }[];
 
     return rows.map((r) => ({
       title: r.title,
       url: r.url,
       category: r.category as "fiction" | "non-fiction",
       excerpt: r.content,
+      published: r.published === 1,
     }));
   } catch (err) {
     console.error("[direction] Failed to fetch writings:", err);

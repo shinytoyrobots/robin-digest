@@ -54,7 +54,7 @@ const PAGE_CSS = `${SHARED_CSS}
 .btn-reactivate{background:none;border:1px solid #0f62fe;color:#0f62fe;font-size:.75rem;cursor:pointer;font-family:'IBM Plex Sans',sans-serif;padding:3px 8px;border-radius:2px}
 .btn-reactivate:hover{background:#0f62fe;color:#fff}`;
 
-export function renderSourcesPage(sources: SourceRow[], pipelines: PipelineInfo[], deleted: DeletedSourceRow[], token: string): string {
+export function renderSourcesPage(sources: SourceRow[], pipelines: PipelineInfo[], deleted: DeletedSourceRow[]): string {
   const byPipeline = new Map<string, { name: string; sources: SourceRow[] }>();
   for (const s of sources) {
     if (!byPipeline.has(s.pipeline_id)) {
@@ -125,7 +125,6 @@ export function renderSourcesPage(sources: SourceRow[], pipelines: PipelineInfo[
   const totalEnabled = sources.filter(s => s.enabled).length;
 
   const script = `
-const TOKEN = ${JSON.stringify(token)};
 const pipelineCounts = ${JSON.stringify(pipelineCounts)};
 let suggestData = null;
 
@@ -138,9 +137,9 @@ async function suggestSource() {
   document.getElementById('suggest-result').style.display = 'none';
   btn.disabled = true; btn.textContent = 'Analyzing\u2026';
   try {
-    const res = await fetch('/admin/suggest-source', {
+    const res = await fetch('/sources/admin/suggest-source', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + TOKEN },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url })
     });
     if (!res.ok) {
@@ -178,9 +177,9 @@ async function confirmSource() {
   const btn = document.getElementById('confirm-btn');
   btn.disabled = true; btn.textContent = 'Adding\u2026';
   try {
-    const res = await fetch('/admin/seed-sources', {
+    const res = await fetch('/sources/admin/seed-sources', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + TOKEN },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pipeline_id, sources: [{ name, url: suggestData.url, feed_url: suggestData.feed_url, feed_type: suggestData.feed_type, summary_only: document.getElementById('suggest-summary-only').checked }] })
     });
     if (res.ok) { location.reload(); }
@@ -197,9 +196,9 @@ async function confirmSource() {
 
 async function deleteSource(pipelineId, url, name) {
   if (!confirm('Delete "' + name + '"?\\n\\nIt will be kept in Recently Deleted for 7 days.')) return;
-  const res = await fetch('/admin/delete-source', {
+  const res = await fetch('/sources/admin/delete-source', {
     method: 'DELETE',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + TOKEN },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ pipeline_id: pipelineId, url })
   });
   if (res.ok) { location.reload(); }
@@ -207,9 +206,9 @@ async function deleteSource(pipelineId, url, name) {
 }
 
 async function updateSource(pipelineId, url, changes) {
-  const res = await fetch('/admin/update-source', {
+  const res = await fetch('/sources/admin/update-source', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + TOKEN },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ pipeline_id: pipelineId, url, ...changes })
   });
   if (res.ok) { location.reload(); }
@@ -218,9 +217,9 @@ async function updateSource(pipelineId, url, changes) {
 
 async function reactivateSource(id, name) {
   if (!confirm('Reactivate "' + name + '"?\\n\\nIt will be restored to its original pipeline. Articles will need to be re-fetched.')) return;
-  const res = await fetch('/admin/reactivate-source', {
+  const res = await fetch('/sources/admin/reactivate-source', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + TOKEN },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id })
   });
   if (res.ok) { location.reload(); }

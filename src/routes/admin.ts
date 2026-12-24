@@ -1,6 +1,7 @@
 import express from "express";
 import { getDb } from "../db.js";
 import { runPipeline, runAllPipelines } from "../pipeline/runner.js";
+import { getRestrictedTitles, setRestrictedTitles } from "../direction/publications.js";
 import { generateDailyDirection } from "../direction/generator.js";
 import { generateSongRecommendation, type AttemptLog } from "../direction/spotify.js";
 import { renderSourcesPage } from "../ui/sources.html.js";
@@ -92,7 +93,7 @@ adminRouter.get("/admin/stats", (_req, res) => {
   res.json(rows);
 });
 
-sourcesPageRouter.get("/sources", (req, res) => {
+sourcesPageRouter.get("/sources", (_req, res) => {
   const db = getDb();
   const sources = db.prepare(
     "SELECT s.pipeline_id, p.name as pipeline_name, s.name, s.url, s.enabled, s.last_fetched_at, s.summary_only, s.stale_since, " +
@@ -104,8 +105,7 @@ sourcesPageRouter.get("/sources", (req, res) => {
   const deleted = db.prepare(
     "SELECT id, pipeline_id, pipeline_name, name, url, auto_deleted, deleted_at FROM deleted_sources ORDER BY deleted_at DESC"
   ).all() as DeletedSourceRecord[];
-  const token = (req.query.token as string | undefined) || "";
-  res.type("html").send(renderSourcesPage(sources, pipelines, deleted, token));
+  res.type("html").send(renderSourcesPage(sources, pipelines, deleted));
 });
 
 adminRouter.post("/admin/update-source", express.json(), (req, res) => {
@@ -131,7 +131,7 @@ adminRouter.post("/admin/update-source", express.json(), (req, res) => {
   res.json({ updated: 1, pipeline_id, url: new_url ?? url });
 });
 
-sourcesPageRouter.post("/admin/seed-sources", express.json(), (req, res) => {
+adminRouter.post("/admin/seed-sources", express.json(), (req, res) => {
   const { pipeline_id, sources } = req.body as {
     pipeline_id: string;
     sources: { name: string; url: string; feed_url?: string; feed_type?: string; summary_only?: boolean }[];
@@ -165,7 +165,7 @@ sourcesPageRouter.post("/admin/seed-sources", express.json(), (req, res) => {
   res.json({ pipeline_id, total_sources: count });
 });
 
-sourcesPageRouter.delete("/admin/delete-source", express.json(), (req, res) => {
+adminRouter.delete("/admin/delete-source", express.json(), (req, res) => {
   const { pipeline_id, url } = req.body as { pipeline_id: string; url: string };
   if (!pipeline_id || !url) {
     res.status(400).json({ error: "pipeline_id and url required" });
@@ -187,7 +187,7 @@ sourcesPageRouter.delete("/admin/delete-source", express.json(), (req, res) => {
   }
 });
 
-sourcesPageRouter.post("/admin/reactivate-source", express.json(), (req, res) => {
+adminRouter.post("/admin/reactivate-source", express.json(), (req, res) => {
   const { id } = req.body as { id: number };
   if (!id) { res.status(400).json({ error: "id required" }); return; }
   const db = getDb();
@@ -206,7 +206,7 @@ sourcesPageRouter.post("/admin/reactivate-source", express.json(), (req, res) =>
   }
 });
 
-sourcesPageRouter.post("/admin/suggest-source", express.json(), async (req, res) => {
+adminRouter.post("/admin/suggest-source", express.json(), async (req, res) => {
   const { url } = req.body as { url: string };
   if (!url) { res.status(400).json({ error: "url required" }); return; }
 
@@ -314,6 +314,20 @@ adminRouter.post("/admin/run-pipeline", express.json(), (req, res) => {
       console.error(`[admin] Pipeline error (all):`, err);
     });
   }
+});
+
+adminRouter.get("/admin/restricted-titles", (_req, res) => {
+  res.json({ titles: getRestrictedTitles() });
+});
+
+adminRouter.put("/admin/restricted-titles", express.json(), (req, res) => {
+  const titles = req.body?.titles as unknown;
+  if (!Array.isArray(titles) || !titles.every((t) => typeof t === "string" && t.trim())) {
+    res.status(400).json({ error: "titles must be an array of non-empty strings" });
+    return;
+  }
+  setRestrictedTitles(titles);
+  res.json({ titles });
 });
 
 adminRouter.post("/admin/clear-writing-cache", (_req, res) => {
