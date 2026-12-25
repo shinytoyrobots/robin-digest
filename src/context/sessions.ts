@@ -14,6 +14,12 @@ export interface SessionEntry {
 
 const SCHEMA = "session-record@1";
 
+/** The repository name, since a git worktree reports its own folder name as the project. */
+function projectName(workspace: { project?: unknown; repo?: unknown } | undefined): string | null {
+  const repo = typeof workspace?.repo === "string" ? workspace.repo.match(/([^/:]+?)(?:\.git)?\/?$/)?.[1] : undefined;
+  return repo ?? (workspace?.project ? String(workspace.project) : null);
+}
+
 /** Parses one Rutter day file. Throws when the file isn't a session record this version understands. */
 export function parseSessionFile(text: string): SessionEntry[] {
   const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
@@ -22,10 +28,10 @@ export function parseSessionFile(text: string): SessionEntry[] {
   const doc = yaml.load(match[1], { schema: yaml.CORE_SCHEMA }) as { schema?: string; sessions?: unknown[] } | null;
   if (doc?.schema !== SCHEMA) throw new Error(`unsupported schema ${String(doc?.schema)}`);
   return (doc.sessions ?? []).map((raw) => {
-    const s = raw as { id?: unknown; session_id?: unknown; time?: unknown; summary?: unknown; refs?: { path?: unknown }[]; workspace?: { project?: unknown } };
+    const s = raw as { id?: unknown; session_id?: unknown; time?: unknown; summary?: unknown; refs?: { path?: unknown }[]; workspace?: { project?: unknown; repo?: unknown } };
     if (!s.id || typeof s.summary !== "string" || Number.isNaN(Date.parse(String(s.time)))) throw new Error("entry without id, time or summary");
     const refs = (s.refs ?? []).map((r) => String(r.path ?? "")).filter(Boolean);
-    const project = s.workspace?.project ? String(s.workspace.project) : null;
+    const project = projectName(s.workspace);
     return {
       id: String(s.id),
       session_id: s.session_id ? String(s.session_id) : null,

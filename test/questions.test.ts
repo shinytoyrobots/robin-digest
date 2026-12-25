@@ -5,10 +5,10 @@ import { getDb } from "../src/db.js";
 import { localDay } from "../src/lib/time.js";
 import { checkContext } from "../src/context/importer.js";
 import { parseProposals, type Proposal } from "../src/context/extract.js";
-import { act, acknowledge, InputError, undo } from "../src/context/questions.js";
+import { act, acknowledge, giveFeedback, InputError, undo } from "../src/context/questions.js";
 import { selectDirection, sinceLastVisit } from "../src/context/select.js";
 import { judgeConnection, topConnection } from "../src/context/connections.js";
-import { getEvidence, getQuestion, listQuestions, listTopics } from "../src/context/store.js";
+import { getEvidence, getQuestion, listQuestions, listTopics, setState } from "../src/context/store.js";
 import { parseTopic, previewTopic, saveTopic, setVisibility } from "../src/context/topics.js";
 import { contextSection } from "../src/routes/context.js";
 
@@ -184,8 +184,54 @@ test("extraction output is checked against what was sent", () => {
   for (const bad of [{ entry_ids: ["zz"] }, { entry_ids: [] }, { question_id: "q9" }, { state: "done" }, { change: "" }]) {
     assert.throws(() => parseProposals(JSON.stringify([{ ...item, ...bad }]), request));
   }
+  const seen = { topic: {}, questions: [{ id: "q1", evidence: ["old"] }], entries: [{ id: "a" }] } as never;
+  assert.deepEqual(parseProposals(JSON.stringify([{ ...item, entry_ids: ["old", "a"] }]), seen)[0].entry_ids, ["a"]);
+  assert.throws(() => parseProposals(JSON.stringify([{ ...item, entry_ids: ["old"] }]), seen), "earlier evidence alone is not support");
   assert.throws(() => parseProposals("no array here", request));
   assert.deepEqual(parseProposals("[]", request), []);
+});
+
+test("work in a git worktree belongs to its repository, and the card names it", async () => {
+  topic();
+  await push(1, [{ id: "a", summary: "Review", project: "some-worktree", repo: "https://github.com/x/alpha.git" }]);
+  assert.equal(getEvidence(bySubject("Review").id)[0].project, "alpha");
+  assert.match(contextSection("dailydirection"), /Project: alpha/);
+});
+
+test("an unclear inferred subject can be renamed; one the owner confirmed cannot", async () => {
+  topic();
+  await push(1, [{ id: "a", summary: "A" }, { id: "b", summary: "B" }]);
+  const [a, b] = [bySubject("A").id, bySubject("B").id];
+  act(b, "confirm", {});
+  await push(1, [{ id: "a", summary: "A2" }, { id: "b", summary: "B2" }], () => [
+    proposal({ question_id: a, subject: "Clear A", entry_ids: ["a"] }), proposal({ question_id: b, subject: "Clear B", entry_ids: ["b"] })]);
+  assert.equal(getQuestion(a)!.subject, "Clear A");
+  assert.equal(getQuestion(b)!.subject, "B");
+});
+
+test("a new extraction version rebuilds inferred questions at the same head and keeps what the owner touched", async () => {
+  topic();
+  await push(1, [{ id: "a", summary: "A" }, { id: "b", summary: "B" }, { id: "c", summary: "C" }]);
+  const kept = bySubject("B").id, rated = bySubject("C").id;
+  act(kept, "pin", {});
+  giveFeedback("wrong", rated, "unclear");
+  setState("extraction_version", "1");
+  getDb().exec("UPDATE ctx_jobs SET extraction_version = 1");
+  ex.sent = [];
+  let offered: string[] = [];
+  ex.make = (r) => { offered = r.questions.map((q) => q.id).sort(); return [proposal({ subject: "Rebuilt", entry_ids: ["a"] })]; };
+  ex.fail = () => true;
+  await checkContext({ force: true, deps: deps(vault, ex) });
+  assert.ok(bySubject("A"), "the old view stays until the rebuild is complete");
+  ex.fail = () => false;
+  await checkContext({ force: true, deps: deps(vault, ex, { now: () => new Date(Date.now() + 5 * 60_000) }) });
+  assert.deepEqual(ex.sent, ["a", "b", "c"]);
+  assert.deepEqual(offered, [kept, rated].sort());
+  assert.deepEqual(listQuestions().map((q) => q.subject).sort(), ["B", "C", "Rebuilt"]);
+  assert.equal(getQuestion(kept)!.pinned, 1);
+  ex.sent = [];
+  await checkContext({ force: true, deps: deps(vault, ex) });
+  assert.deepEqual(ex.sent, [], "it rebuilds once");
 });
 
 test("panels escape vault text", async () => {

@@ -157,4 +157,9 @@ export function initContextSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_ctx_changes_acked ON ctx_changes(acked_at);
     CREATE INDEX IF NOT EXISTS idx_ctx_decisions_question ON ctx_decisions(question_id);
   `);
+
+  const batchColumns = db.pragma("table_info(ctx_batches)") as { name: string }[];
+  if (!batchColumns.some((c) => c.name === "rebuild")) {
+    db.exec("ALTER TABLE ctx_batches ADD COLUMN rebuild INTEGER NOT NULL DEFAULT 0");
+  }
 }

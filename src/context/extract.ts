@@ -57,10 +57,12 @@ export function parseProposals(raw: string, { questions, entries }: ExtractionRe
   if (start < 0 || !Array.isArray(items)) throw new Error("extraction did not return an array");
   const entryIds = new Set(entries.map((e) => e.id));
   const questionIds = new Set(questions.map((q) => q.id));
+  const earlier = new Set(questions.flatMap((q) => q.evidence));
   const seen = new Set<string>();
 
   return items.map((i) => {
-    const cited = Array.isArray(i.entry_ids) ? [...new Set(i.entry_ids.map(String))] : [];
+    // Citing earlier evidence is fair, but only new summaries count as support for an update
+    const cited = Array.isArray(i.entry_ids) ? [...new Set(i.entry_ids.map(String))].filter((e) => entryIds.has(e) || !earlier.has(e)) : [];
     if (cited.length === 0 || cited.some((id) => !entryIds.has(id))) throw new Error("extraction cited an unknown entry");
     const id = i.question_id == null ? null : String(i.question_id);
     if (id && (!questionIds.has(id) || seen.has(id))) throw new Error("extraction used an unknown or repeated question ID");
