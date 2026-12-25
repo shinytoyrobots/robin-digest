@@ -8,7 +8,7 @@ import type { VaultFile, VaultSource } from "../src/context/vault.js";
 export const NOW = new Date();
 export const dayFile = (daysAgo: number) => `_librarian/sessions/${new Date(NOW.getTime() - daysAgo * 86_400_000).toISOString().slice(0, 10)}.md`;
 
-export interface FakeEntry { id: string; summary: string; refs?: string[]; project?: string; time?: string }
+export interface FakeEntry { id: string; summary: string; refs?: string[]; project?: string; repo?: string; time?: string }
 
 export function sessionFile(entries: FakeEntry[]): string {
   const rows = entries.map((e) => `  - id: ${e.id}
@@ -17,7 +17,7 @@ export function sessionFile(entries: FakeEntry[]): string {
     summary: ${JSON.stringify(e.summary)}
     refs: ${JSON.stringify((e.refs ?? []).map((path) => ({ path, hash: "x" })))}
     workspace:
-      project: ${e.project ?? "alpha"}`).join("\n");
+      project: ${e.project ?? "alpha"}${e.repo ? `\n      repo: '${e.repo}'` : ""}`).join("\n");
   return `---\ncollection: librarian.sessions\nschema: session-record@1\nday: '2026-01-01'\nsessions:\n${rows}\n---\n# Sessions\n`;
 }
 

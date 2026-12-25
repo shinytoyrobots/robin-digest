@@ -13,6 +13,26 @@ function linkEvidence(questionId: string, entryIds: string[]): void {
   for (const id of entryIds) link.run(questionId, id);
 }
 
+/** IDs of inferred questions the owner has never acted on, so a rebuild may replace them. */
+export function untouchedQuestions(): string[] {
+  return getDb().prepare(`
+    SELECT id FROM ctx_questions q WHERE confirmed = 0 AND merged_into IS NULL
+      AND NOT EXISTS (SELECT 1 FROM ctx_decisions WHERE question_id = q.id)
+      AND NOT EXISTS (SELECT 1 FROM ctx_feedback WHERE question_id = q.id)
+      AND NOT EXISTS (SELECT 1 FROM ctx_connections WHERE question_id = q.id)
+      AND NOT EXISTS (SELECT 1 FROM ctx_questions m WHERE m.merged_into = q.id)
+  `).pluck().all() as string[];
+}
+
+export function discardUntouched(): void {
+  const db = getDb();
+  for (const id of untouchedQuestions()) {
+    db.prepare("DELETE FROM ctx_evidence WHERE question_id = ?").run(id);
+    db.prepare("DELETE FROM ctx_changes WHERE question_id = ?").run(id);
+    db.prepare("DELETE FROM ctx_questions WHERE id = ?").run(id);
+  }
+}
+
 /** Applies one inferred update. Owner decisions win, and nothing here can reopen a closed question. */
 export function applyProposal(p: Proposal, topicId: string, snapshotId: number): void {
   const db = getDb();
@@ -40,13 +60,14 @@ export function applyProposal(p: Proposal, topicId: string, snapshotId: number):
 
   const locked = new Set(q.locked);
   const set = <K extends keyof QuestionPatch>(key: K, value: QuestionPatch[K]) => { if (!locked.has(key)) patch[key] = value; };
+  if (!q.confirmed) set("subject", p.subject);
   set("stage", p.stage ?? q.stage);
   set("owner", p.owner ?? q.owner);
   set("needs", p.needs);
   set("blocks_someone", p.blocks_someone ? 1 : 0);
   set("next_action", p.next_action ?? q.next_action);
   set("deadline", p.deadline ?? q.deadline);
-  set("waiting_on", p.waiting_on ?? q.waiting_on);
+  set("waiting_on", p.waiting_on ?? (p.state === "waiting" ? q.waiting_on : null));
   set("check_in", p.check_in ?? q.check_in);
   set("kind", p.kind);
 

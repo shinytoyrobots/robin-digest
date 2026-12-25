@@ -91,7 +91,9 @@ function questionCard(p: Pick, ctx: PanelContext, body = "", { handoff = false }
   const { question: q, topic } = p;
   const { evidence, saved } = ctx.card(q.id);
   const source = q.confirmed ? "You confirmed this" : "Inferred from session notes";
-  const meta = [topic.name, STATE_LABEL[q.state], q.stage, q.owner && q.owner !== "robin" ? `Owner: ${q.owner}` : null, source].filter(Boolean).map((s) => esc(s!)).join(" · ");
+  // Session notes in the vault cover every topic, so that repository says nothing about the work
+  const project = evidence.map((e) => e.project).find((name) => name && name !== "knowledge-vault");
+  const meta = [project ? `Project: ${project}` : null, topic.name, STATE_LABEL[q.state], q.stage, q.owner && q.owner !== "robin" ? `Owner: ${q.owner}` : null, source].filter(Boolean).map((s) => esc(s!)).join(" · ");
   let html = `<article class="ctx-q" id="${esc(q.id)}"><h3>${esc(q.subject)}</h3><p class="ctx-meta">${meta}</p>`;
   if (p.why) html += `<p><strong>${esc(p.why)}</strong></p>`;
   if (q.review_note) html += `<p class="ctx-note">${esc(q.review_note)}</p>`;

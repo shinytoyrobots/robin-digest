@@ -4,7 +4,7 @@ import { getDb } from "../db.js";
 import { concurrent } from "../lib/concurrency.js";
 import { localDay } from "../lib/time.js";
 import { claudeExtractor, EXTRACTION_VERSION, type Extractor, type KnownQuestion, type Proposal } from "./extract.js";
-import { applyProposal } from "./questions.js";
+import { applyProposal, discardUntouched, untouchedQuestions } from "./questions.js";
 import { filterRefs, parseSessionFile, routeEntry, type SessionEntry } from "./sessions.js";
 import { getState, listQuestions, listTopics, setState, toEntry, type Entry, type Topic } from "./store.js";
 import { githubVault, type VaultSource } from "./vault.js";
@@ -19,13 +19,13 @@ const MAX_KNOWN_QUESTIONS = 60;
 export interface ImportDeps { vault: VaultSource; extract: Extractor; now: () => Date; chunkSize: number }
 const defaults: ImportDeps = { vault: githubVault, extract: claudeExtractor, now: () => new Date(), chunkSize: 12 };
 
-type Batch = { id: number; head_sha: string };
+type Batch = { id: number; head_sha: string; rebuild: number };
 type Job = { id: number; entry_id: string; topic_id: string; attempts: number };
 
 const daysAgo = (now: Date, days: number) => new Date(now.getTime() - days * 86_400_000);
 
 function openBatch(): Batch | undefined {
-  return getDb().prepare("SELECT id, head_sha FROM ctx_batches WHERE published_at IS NULL ORDER BY id LIMIT 1").get() as Batch | undefined;
+  return getDb().prepare("SELECT id, head_sha, rebuild FROM ctx_batches WHERE published_at IS NULL ORDER BY id LIMIT 1").get() as Batch | undefined;
 }
 
 export function queueJob(batchId: number, entry: Pick<Entry, "id" | "revision">, topicId: string): boolean {
@@ -44,6 +44,11 @@ export function batchForReplay(now: Date): number {
 
 export function extractable(topic: Topic | undefined): boolean {
   return topic !== undefined && topic.visibility !== "muted";
+}
+
+/** True when questions were built by an older extraction version and should be built again. */
+function needsRebuild(): boolean {
+  return getState("processed_sha") !== null && getState("extraction_version") !== String(EXTRACTION_VERSION);
 }
 
 async function observe(deps: ImportDeps): Promise<void> {
@@ -70,8 +75,10 @@ async function discover(head: string, deps: ImportDeps): Promise<void> {
   // An empty listing means the folder moved or the token lost access. Don't read it as mass deletion.
   if (listing.length === 0) throw new Error("Vault has no session files");
 
+  const rebuild = needsRebuild();
+  const imported = new Set(db.prepare("SELECT DISTINCT file FROM ctx_entries").pluck().all() as string[]);
   const oldest = localDay(daysAgo(deps.now(), BOOTSTRAP_DAYS));
-  const changed = listing.filter((f) => manifest.get(f.path) !== f.sha
+  const changed = listing.filter((f) => (manifest.get(f.path) !== f.sha || (rebuild && imported.has(f.path)))
     && (manifest.size > 0 || f.path.split("/").pop()!.slice(0, 10) >= oldest));
 
   const unreadable: string[] = [];
@@ -96,7 +103,10 @@ async function discover(head: string, deps: ImportDeps): Promise<void> {
 
   db.transaction(() => {
     const now = deps.now().toISOString();
-    const batchId = Number(db.prepare("INSERT INTO ctx_batches (head_sha, created_at) VALUES (?, ?)").run(head, now).lastInsertRowid);
+    const batchId = Number(db.prepare("INSERT INTO ctx_batches (head_sha, created_at, rebuild) VALUES (?, ?, ?)").run(head, now, rebuild ? 1 : 0).lastInsertRowid);
+    setState("extraction_version", String(EXTRACTION_VERSION));
+    // A topic edit may already have sent some entries at this version. The rebuild needs their results too.
+    if (rebuild) db.prepare("DELETE FROM ctx_jobs WHERE extraction_version = ?").run(EXTRACTION_VERSION);
     const saveFile = db.prepare("INSERT INTO ctx_files (path, sha) VALUES (?, ?) ON CONFLICT(path) DO UPDATE SET sha = excluded.sha");
     const known = db.prepare("SELECT revision FROM ctx_entries WHERE id = ?");
     const saveEntry = db.prepare(`
@@ -129,7 +139,7 @@ async function discover(head: string, deps: ImportDeps): Promise<void> {
         const { refs, excluded } = filterRefs(e.refs, topics);
         const topicId = excluded ? null : routeEntry({ ...e, refs }, topics);
         saveEntry.run({ ...e, file: f.path, observed_at: now, refs: JSON.stringify(refs), topic_id: topicId, excluded: excluded ? 1 : 0 });
-        if (topicId && before?.revision !== e.revision && extractable(topics.find((t) => t.id === topicId))) queueJob(batchId, e, topicId);
+        if (topicId && (rebuild || before?.revision !== e.revision) && extractable(topics.find((t) => t.id === topicId))) queueJob(batchId, e, topicId);
       }
     }
     setState("unreadable_files", unreadable.length ? JSON.stringify(unreadable) : null);
@@ -137,12 +147,14 @@ async function discover(head: string, deps: ImportDeps): Promise<void> {
 }
 
 /** Questions the extractor may update: the live ones, overlaid with results already stored in this batch. */
-function knownQuestions(batchId: number, topicId: string, now: Date): KnownQuestion[] {
+function knownQuestions(batch: Batch, topicId: string, now: Date): KnownQuestion[] {
   const cutoff = daysAgo(now, CLOSED_MEMORY_DAYS).toISOString();
   const evidence = getDb().prepare("SELECT entry_id FROM ctx_evidence WHERE question_id = ? ORDER BY entry_id DESC LIMIT 5").pluck();
   const known = new Map<string, KnownQuestion>();
+  // A rebuild starts over, apart from what the owner has acted on
+  const replaced = new Set(batch.rebuild ? untouchedQuestions() : []);
   const live = listQuestions()
-    .filter((q) => q.topic_id === topicId && (q.state !== "closed" || q.updated_at > cutoff))
+    .filter((q) => !replaced.has(q.id) && q.topic_id === topicId && (q.state !== "closed" || q.updated_at > cutoff))
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
     .slice(0, MAX_KNOWN_QUESTIONS);
   for (const q of live) {
@@ -153,11 +165,11 @@ function knownQuestions(batchId: number, topicId: string, now: Date): KnownQuest
     });
   }
   const results = getDb().prepare("SELECT result FROM ctx_jobs WHERE batch_id = ? AND topic_id = ? AND status = 'succeeded' ORDER BY id")
-    .pluck().all(batchId, topicId) as string[];
+    .pluck().all(batch.id, topicId) as string[];
   for (const p of results.flatMap((r) => JSON.parse(r) as Proposal[])) {
     const prior = known.get(p.question_id!);
     known.set(p.question_id!, {
-      id: p.question_id!, subject: prior?.subject ?? p.subject, kind: p.kind, state: p.state, stage: p.stage, owner: p.owner,
+      id: p.question_id!, subject: prior?.decided_by_owner ? prior.subject : p.subject, kind: p.kind, state: p.state, stage: p.stage, owner: p.owner,
       next_action: p.next_action, deadline: p.deadline, waiting_on: p.waiting_on,
       decided_by_owner: prior?.decided_by_owner ?? false, evidence: [...p.entry_ids, ...(prior?.evidence ?? [])],
     });
@@ -165,7 +177,7 @@ function knownQuestions(batchId: number, topicId: string, now: Date): KnownQuest
   return [...known.values()];
 }
 
-async function runChunk(batchId: number, topic: Topic, jobs: Job[], deps: ImportDeps): Promise<boolean> {
+async function runChunk(batch: Batch, topic: Topic, jobs: Job[], deps: ImportDeps): Promise<boolean> {
   const db = getDb();
   const lease = new Date(deps.now().getTime() + LEASE_MS).toISOString();
   db.transaction(() => {
@@ -173,7 +185,7 @@ async function runChunk(batchId: number, topic: Topic, jobs: Job[], deps: Import
   })();
   try {
     const entries = jobs.map((j) => toEntry(db.prepare("SELECT * FROM ctx_entries WHERE id = ?").get(j.entry_id) as Record<string, unknown>));
-    const proposals = await deps.extract({ topic, questions: knownQuestions(batchId, topic.id, deps.now()), entries });
+    const proposals = await deps.extract({ topic, questions: knownQuestions(batch, topic.id, deps.now()), entries });
     db.transaction(() => {
       const results = new Map<string, Proposal[]>(entries.map((e) => [e.id, []]));
       for (const p of proposals) {
@@ -201,7 +213,7 @@ async function runChunk(batchId: number, topic: Topic, jobs: Job[], deps: Import
   }
 }
 
-async function processJobs(batchId: number, deps: ImportDeps): Promise<void> {
+async function processJobs(batch: Batch, deps: ImportDeps): Promise<void> {
   const db = getDb();
   const now = deps.now().toISOString();
   db.prepare("UPDATE ctx_jobs SET status = 'pending' WHERE status = 'running' AND lease_until < ?").run(now);
@@ -210,7 +222,7 @@ async function processJobs(batchId: number, deps: ImportDeps): Promise<void> {
     SELECT j.id, j.entry_id, j.topic_id, j.attempts FROM ctx_jobs j JOIN ctx_entries e ON e.id = j.entry_id
     WHERE j.batch_id = ? AND j.status = 'pending' AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)
     ORDER BY e.event_time, e.id
-  `).all(batchId, now) as Job[];
+  `).all(batch.id, now) as Job[];
 
   const byTopic = new Map<string, Job[]>();
   for (const j of jobs) {
@@ -225,7 +237,7 @@ async function processJobs(batchId: number, deps: ImportDeps): Promise<void> {
   await concurrent([...byTopic], 3, async ([topicId, topicJobs]) => {
     // In order within a topic: each chunk sees the questions the previous one proposed
     for (let i = 0; i < topicJobs.length; i += deps.chunkSize) {
-      if (!await runChunk(batchId, topics.get(topicId)!, topicJobs.slice(i, i + deps.chunkSize), deps)) return;
+      if (!await runChunk(batch, topics.get(topicId)!, topicJobs.slice(i, i + deps.chunkSize), deps)) return;
     }
   });
 }
@@ -242,6 +254,7 @@ function publish(batch: Batch, deps: ImportDeps): boolean {
       WHERE j.batch_id = ? AND j.revision = e.revision ORDER BY e.event_time, e.id
     `).all(batch.id) as { result: string; topic_id: string }[];
     const snapshotId = Number(db.prepare("INSERT INTO ctx_snapshots (head_sha, published_at) VALUES (?, ?)").run(batch.head_sha, now).lastInsertRowid);
+    if (batch.rebuild) discardUntouched();
     for (const j of jobs) for (const p of JSON.parse(j.result) as Proposal[]) applyProposal(p, j.topic_id, snapshotId);
     db.prepare("UPDATE ctx_batches SET published_at = ? WHERE id = ?").run(now, batch.id);
     setState("processed_sha", batch.head_sha);
@@ -257,12 +270,12 @@ async function run(force: boolean, deps: ImportDeps): Promise<void> {
     for (;;) {
       const batch = openBatch();
       if (batch) {
-        await processJobs(batch.id, deps);
+        await processJobs(batch, deps);
         // A newer head waits here until this batch is complete
         if (!publish(batch, deps)) break;
       } else {
         const observed = getState("observed_sha");
-        if (!observed || observed === getState("processed_sha")) break;
+        if (!observed || (observed === getState("processed_sha") && !needsRebuild())) break;
         await discover(observed, deps);
       }
     }

@@ -1,6 +1,6 @@
 # Turns new session summaries into proposed updates to open questions. Read by src/context/extract.ts.
-# Bump `version` when a change should make already-processed entries eligible for extraction again.
-version: 1
+# Bump `version` to rebuild questions from all imported entries. Questions the owner has acted on are kept.
+version: 2
 system: |
   You maintain a list of open questions about Robin's work. You receive one topic, the questions already
   tracked for it, and new session summaries. Propose the smallest set of updates that keeps the list true.
@@ -13,6 +13,24 @@ system: |
     If a summary only records something finished that is not tracked, omit it.
   - Return at most one update per question.
 
+  Work out where things stand at the end, not at each step. Summaries are in time order and share a
+  "project" when they concern the same product or repository. Read all of them before deciding.
+  - If a later summary says a version was built, merged, shipped or deployed, or that a later version was,
+    every earlier review, fix round, approval and check for that version is settled. Close those questions
+    if they are tracked, and create none if they are not.
+  - Reviews, fix rounds and tests run by AI coding sessions are build steps. They are not questions.
+    Track the feature or release they belong to, and only if it is still unfinished.
+  - "waiting" means a named person, organization or outside event must act before Robin can. Work that
+    Robin or a coding session will do next is "active". Never write "the author" or "the operator": in
+    these summaries that is Robin or one of Robin's coding sessions.
+
+  Write for someone who has not read the summaries and is working on ten other things.
+  - "subject" names the product, piece or organization, then what is open: "ds-map: choose the next release's
+    scope", not "Revision 14: changes outstanding". A version number or code name is never enough alone.
+  - "next_action" is one thing Robin can do, in under 25 words, starting with a verb. If no summary supports
+    one, use null. Do not list defects, test counts or implementation details.
+  - "change" says what happened and why it matters, in plain words, without internal shorthand.
+
   Report only what the summaries say.
   - An approved specification is not a delivered feature. "Merged but not built" means still open.
   - Never infer completion from silence. Use "closed" only when a summary says the thing was finished,
@@ -23,7 +41,7 @@ system: |
   Return only a JSON array, with [] when nothing should change. Each item:
   {
     "question_id": "an ID from the list, or null for a new question",
-    "subject": "short name for the question, under 12 words",
+    "subject": "names the project and what is open, under 12 words",
     "kind": "deliverable" | "method",
     "state": "active" | "waiting" | "closed",
     "stage": "frame" | "explore" | "make" | "challenge" | "decide" | "retain" | null,
@@ -32,7 +50,7 @@ system: |
     "blocks_someone": true only if a summary says someone is waiting on Robin,
     "next_action": "one concrete next step, or null",
     "deadline": "YYYY-MM-DD or null",
-    "waiting_on": "who or what, or null",
+    "waiting_on": "the named person, organization or event, or null",
     "check_in": "YYYY-MM-DD or null",
     "change": "one plain sentence saying what changed",
     "entry_ids": ["IDs of the summaries that support this update"]
