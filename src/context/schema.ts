@@ -162,4 +162,8 @@ export function initContextSchema(db: Database.Database): void {
   if (!batchColumns.some((c) => c.name === "rebuild")) {
     db.exec("ALTER TABLE ctx_batches ADD COLUMN rebuild INTEGER NOT NULL DEFAULT 0");
   }
+  const questionColumns = db.pragma("table_info(ctx_questions)") as { name: string }[];
+  if (!questionColumns.some((c) => c.name === "trail")) {
+    db.exec("ALTER TABLE ctx_questions ADD COLUMN trail TEXT");
+  }
 }

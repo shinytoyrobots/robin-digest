@@ -51,7 +51,8 @@ export function applyProposal(p: Proposal, topicId: string, snapshotId: number):
   // A backfilled or edited older session adds evidence but doesn't rewind the question
   if (q.last_evidence_at && at < q.last_evidence_at) return;
 
-  const patch: QuestionPatch = { last_change: p.change, last_evidence_at: at };
+  // A step the new summaries don't mention keeps what was recorded before
+  const patch: QuestionPatch = { last_change: p.change, last_evidence_at: at, trail: { ...q.trail, ...p.trail } };
   if (q.state === "closed") {
     if (p.state !== "closed") patch.review_note = `New evidence since this was closed: ${p.change}`;
     updateQuestion(q.id, patch);

@@ -37,7 +37,34 @@ export const CONTEXT_CSS = `
 .ctx summary{cursor:pointer;color:#0f62fe;font-size:.8125rem}
 .ctx a{color:#0f62fe}
 .ctx :focus-visible{outline:2px solid #0f62fe;outline-offset:1px}
-.ctx-empty{color:#525252;font-size:.8125rem;margin-bottom:1rem}`;
+.ctx-empty{color:#525252;font-size:.8125rem;margin-bottom:1rem}
+.desk-wrap{container-type:inline-size;margin-bottom:1rem}
+.desk-title{font-size:1.5rem;font-weight:600;line-height:1.25;margin-bottom:1rem}
+.desk{display:grid;grid-template-columns:32% minmax(0,1fr);gap:5%;border-top:1px solid #161616;padding-top:1.25rem}
+.desk-label{font:400 .6875rem/1.5 'IBM Plex Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:#525252}
+.desk nav .desk-label{margin:0 0 .5rem}
+.desk nav * + .desk-label{margin-top:1.5rem}
+.desk-item{display:block;width:100%;text-align:left;font:inherit;font-size:.8125rem;color:inherit;background:transparent;border:0;border-bottom:1px solid #e0e0e0;padding:.75rem .625rem;cursor:pointer;overflow-wrap:anywhere}
+.desk-item:hover{background:#f4f4f4}
+.desk-item[aria-pressed=true]{background:#edf5ff;box-shadow:inset 3px 0 #0f62fe}
+.desk-item strong{display:block;font-weight:600}
+.desk-item span{display:block;font-size:.75rem;color:#525252;margin-top:2px}
+.desk-pane{overflow-wrap:anywhere}
+.desk-pane + .desk-pane{margin-top:2rem}
+.desk-lead{background:#edf5ff;padding:1.125rem}
+.desk-lead .desk-label{color:#0043ce}
+.desk-lead h3{font-size:1.375rem;font-weight:500;line-height:1.25;margin-top:.5rem}
+.desk-lead p{font-size:.8125rem;margin-top:.5rem}
+.desk-trail{list-style:none;margin:1.25rem 0 0}
+.desk-trail li{display:grid;grid-template-columns:4.5rem minmax(0,1fr);gap:.625rem;position:relative;padding:0 0 1.0625rem 1.4375rem}
+.desk-trail li::before{content:"";position:absolute;left:1px;top:6px;width:9px;height:9px;border-radius:50%;background:#0f62fe}
+.desk-trail li:not(:last-child)::after{content:"";position:absolute;top:15px;bottom:-6px;left:5px;border-left:1px solid #0f62fe}
+.desk-trail li:last-child::before{background:#fff;outline:2px solid #0f62fe;outline-offset:-1px}
+.desk-trail b{color:#0043ce;font-weight:600}
+.desk-trail .desk-none{color:#6f6f6f}
+.desk-source{border-top:1px solid #e0e0e0;padding-top:.75rem;font-size:.75rem;color:#525252}
+.desk [hidden]{display:none}
+@container (max-width:570px){.desk{grid-template-columns:minmax(0,1fr);gap:1.125rem}.desk-trail li{grid-template-columns:minmax(0,1fr);gap:2px}}`;
 
 const STATE_LABEL: Record<string, string> = { active: "Active", waiting: "Waiting", snoozed: "Deferred", closed: "Closed" };
 
@@ -87,12 +114,38 @@ ${form("feedback", `<label>This suggestion was<select name="verdict"><option val
 </details>`;
 }
 
-function questionCard(p: Pick, ctx: PanelContext, body = "", { handoff = false } = {}): string {
+const sourceOf = (q: Question) => q.confirmed ? "You confirmed this" : "Inferred from session notes";
+// Session notes in the vault cover every topic, so that repository says nothing about the work
+const projectOf = (evidence: Entry[]) => evidence.map((e) => e.project).find((name) => name && name !== "knowledge-vault");
+
+function actionRow(q: Question, ctx: PanelContext, reviewOnly: boolean): string {
+  let html = `<div class="ctx-actions">`;
+  if (reviewOnly) html += `<a href="/dailydirection#${esc(q.id)}">Open in Daily Direction</a>`;
+  else if (q.state === "closed") html += action(q, ctx.page, "activate", "Reopen") + (q.review_note || !q.confirmed ? action(q, ctx.page, "confirm", "Keep closed") : "");
+  else {
+    html += q.pinned ? action(q, ctx.page, "unpin", "Unpin") : action(q, ctx.page, "pin", "Pin");
+    if (!q.confirmed || q.review_note) html += action(q, ctx.page, "confirm", "Confirm");
+    if (q.state !== "active") html += action(q, ctx.page, "activate", "Make active");
+    html += action(q, ctx.page, "defer", "Defer", `<input type="date" name="until" aria-label="Defer until" required>`);
+    html += action(q, ctx.page, "close", "Close", `<input name="reason" placeholder="Reason (optional)" aria-label="Reason for closing">`);
+  }
+  return html + `</div>`;
+}
+
+const handoffForm = (q: Question, page: Page) =>
+  `<form class="ctx-form" method="POST" action="${CONTEXT_BASE}/questions/${esc(q.id)}/handoff">${hidden(page)}<label>Where should I pick this up?<input name="resume_note" value="${esc(q.resume_note ?? "")}"></label><button class="btn-outline">Save note</button></form>`;
+
+function evidenceList({ evidence, saved }: CardData): string {
+  if (!evidence.length && !saved.length) return "";
+  return `<details><summary>Evidence (${evidence.length + saved.length})</summary><ul>${evidence.slice(0, 8).map(evidenceItem).join("")}`
+    + saved.map((s) => `<li>Saved reading: ${esc(s.insight)} <a href="${esc(s.url)}">${esc(s.source)}</a></li>`).join("") + `</ul></details>`;
+}
+
+function questionCard(p: Pick, ctx: PanelContext, body = ""): string {
   const { question: q, topic } = p;
   const { evidence, saved } = ctx.card(q.id);
-  const source = q.confirmed ? "You confirmed this" : "Inferred from session notes";
-  // Session notes in the vault cover every topic, so that repository says nothing about the work
-  const project = evidence.map((e) => e.project).find((name) => name && name !== "knowledge-vault");
+  const source = sourceOf(q);
+  const project = projectOf(evidence);
   const meta = [project ? `Project: ${project}` : null, topic.name, STATE_LABEL[q.state], q.stage, q.owner && q.owner !== "robin" ? `Owner: ${q.owner}` : null, source].filter(Boolean).map((s) => esc(s!)).join(" · ");
   let html = `<article class="ctx-q" id="${esc(q.id)}"><h3>${esc(q.subject)}</h3><p class="ctx-meta">${meta}</p>`;
   if (p.why) html += `<p><strong>${esc(p.why)}</strong></p>`;
@@ -104,25 +157,64 @@ function questionCard(p: Pick, ctx: PanelContext, body = "", { handoff = false }
   if (q.next_action && q.state !== "closed" && !(ctx.page === "digests" && body)) html += `<p class="ctx-next">Next: ${esc(q.next_action)}</p>`;
   // Digest is for reviewing what changed. Work is acted on in Daily Direction, unless something needs settling.
   const reviewOnly = ctx.page === "digests" && !q.review_note && q.state !== "closed";
-  html += `<div class="ctx-actions">`;
-  if (reviewOnly) html += `<a href="/dailydirection#${esc(q.id)}">Open in Daily Direction</a>`;
-  else if (q.state === "closed") html += action(q, ctx.page, "activate", "Reopen") + (q.review_note || !q.confirmed ? action(q, ctx.page, "confirm", "Keep closed") : "");
-  else {
-    html += q.pinned ? action(q, ctx.page, "unpin", "Unpin") : action(q, ctx.page, "pin", "Pin");
-    if (!q.confirmed || q.review_note) html += action(q, ctx.page, "confirm", "Confirm");
-    if (q.state !== "active") html += action(q, ctx.page, "activate", "Make active");
-    html += action(q, ctx.page, "defer", "Defer", `<input type="date" name="until" aria-label="Defer until" required>`);
-    html += action(q, ctx.page, "close", "Close", `<input name="reason" placeholder="Reason (optional)" aria-label="Reason for closing">`);
-  }
-  html += `</div>`;
-  if (handoff) {
-    html += `<form class="ctx-form" method="POST" action="${CONTEXT_BASE}/questions/${esc(q.id)}/handoff">${hidden(ctx.page)}<label>Where should I pick this up?<input name="resume_note" value="${esc(q.resume_note ?? "")}"></label><button class="btn-outline">Save note</button></form>`;
-  }
-  if (evidence.length || saved.length) {
-    html += `<details><summary>Evidence (${evidence.length + saved.length})</summary><ul>${evidence.slice(0, 8).map(evidenceItem).join("")}`;
-    html += saved.map((s) => `<li>Saved reading: ${esc(s.insight)} <a href="${esc(s.url)}">${esc(s.source)}</a></li>`).join("") + `</ul></details>`;
-  }
+  html += actionRow(q, ctx, reviewOnly) + evidenceList({ evidence, saved });
   return html + (reviewOnly ? "" : moreActions(q, ctx, evidence)) + `</article>`;
+}
+
+type Move = Pick & { resume?: boolean };
+
+function kicker({ question: q, topic, resume }: Move): string {
+  const label = q.state === "closed" ? "Closed" : q.state === "waiting" ? "Waiting" : resume ? "Resume"
+    : q.needs ? `Suggested ${q.needs}` : "Open";
+  return `${label} · ${topic.name}`;
+}
+
+function deskItem(m: Move): string {
+  const { question: q, why, resume } = m;
+  const note = q.state === "closed" ? `Closed · ${when(q.last_evidence_at ?? q.updated_at)}`
+    : why || (resume ? "Resume" : STATE_LABEL[q.state]);
+  return `<button type="button" class="desk-item" data-desk="${esc(q.id)}" aria-pressed="false"><strong>${esc(q.subject)}</strong><span>${esc(note)}</span></button>`;
+}
+
+function deskPane(m: Move, ctx: PanelContext): string {
+  const { question: q, why } = m;
+  const card = ctx.card(q.id);
+  const closed = q.state === "closed";
+  // Once the owner has worded the question, their wording is the headline
+  const headline = q.locked.includes("subject") ? q.subject : q.trail.ask ?? q.subject;
+  const steps: [string, string | null | undefined][] = [
+    ["Frame", q.trail.frame], ["Make", q.trail.make], ["Test", q.trail.test], ["Decide", q.trail.decide ?? q.last_change],
+    closed ? ["↺ Reuse", q.trail.reuse] : ["Next", q.next_action],
+  ];
+  const notes = [
+    headline !== q.subject ? `<p>${esc(q.subject)}</p>` : "",
+    why ? `<p><strong>${esc(why)}</strong></p>` : "",
+    q.review_note ? `<p class="ctx-note">${esc(q.review_note)}</p>` : "",
+    q.waiting_on ? `<p>Waiting on: ${esc(q.waiting_on)}</p>` : "",
+    q.resume_note ? `<p>Pick up here: ${esc(q.resume_note)}</p>` : "",
+  ].join("");
+  const project = projectOf(card.evidence);
+  const source = [
+    q.last_evidence_at ? `Last recorded ${when(q.last_evidence_at)}` : null, project ? `Project: ${project}` : null,
+    q.owner && q.owner !== "robin" ? `Owner: ${q.owner}` : null, q.stage, sourceOf(q),
+  ].filter(Boolean).map((s) => esc(s!)).join(" · ");
+  return `<article class="desk-pane" data-pane="${esc(q.id)}" id="${esc(q.id)}">
+<div class="desk-lead"><p class="desk-label">${esc(kicker(m))}</p><h3>${esc(headline)}</h3>${notes}</div>
+<ol class="desk-trail">${steps.map(([label, value]) => `<li><b>${label}</b>${value ? `<span>${esc(value)}</span>` : `<span class="desk-none">Not recorded</span>`}</li>`).join("")}</ol>
+<p class="desk-source">${source}</p>
+${actionRow(q, ctx, false)}${m.resume ? handoffForm(q, ctx.page) : ""}${evidenceList(card)}${moreActions(q, ctx, card.evidence)}</article>`;
+}
+
+/** A list of work on the left and, for the selected item, how it got here and what comes next. */
+function desk(moves: Move[], more: Move[], closed: Move[], ctx: PanelContext): string {
+  const all = [...moves, ...more, ...closed];
+  let nav = moves.length ? `<p class="desk-label">Possible next moves</p>${moves.map(deskItem).join("")}`
+    : `<p class="ctx-empty">Nothing needs you in this view.</p>`;
+  if (more.length) nav += `<details><summary>${more.length} more open</summary>${more.map(deskItem).join("")}</details>`;
+  if (closed.length) nav += `<p class="desk-label">Decisions to keep</p>${closed.map(deskItem).join("")}`;
+  if (!all.length) return nav;
+  return `<div class="desk-wrap"><h2 class="desk-title">What needs my judgment?</h2>
+<div class="desk"><nav aria-label="Work to inspect">${nav}</nav><div>${all.map((m) => deskPane(m, ctx)).join("")}</div></div></div>`;
 }
 
 function statusBar(status: ImportStatus, filter: Filter, page: Page): string {
@@ -167,15 +259,11 @@ ${c.evidence ? `<details><summary>Your latest work on this</summary><p>${esc(c.e
   return html;
 }
 
-export function renderDirectionPanel(data: { status: ImportStatus; filter: Filter; direction: Direction }, ctx: PanelContext): string {
+export function renderDirectionPanel(data: { status: ImportStatus; filter: Filter; direction: Direction; closed: Pick[] }, ctx: PanelContext): string {
   const { needsMe, resume, waiting, more } = data.direction;
   let html = statusBar(data.status, data.filter, "dailydirection");
   if (ctx.topics.length === 0) return html + setupNotice;
-  if (needsMe.length) html += `<h2 class="section-heading">Needs me</h2>` + needsMe.map((p) => questionCard(p, ctx)).join("");
-  if (resume) html += `<h2 class="section-heading">Resume</h2>` + questionCard(resume, ctx, "", { handoff: true });
-  if (waiting.length) html += `<h2 class="section-heading">Waiting</h2>` + waiting.map((p) => questionCard(p, ctx)).join("");
-  if (!needsMe.length && !resume && !waiting.length) html += `<p class="ctx-empty">Nothing needs you in this view.</p>`;
-  if (more.length) html += `<details><summary>${more.length} more open</summary>${more.map((p) => questionCard(p, ctx)).join("")}</details>`;
+  html += desk([...needsMe, ...(resume ? [{ ...resume, resume: true }] : []), ...waiting], more, data.closed, ctx);
   html += `<details><summary>Something missing?</summary><form class="ctx-form" method="POST" action="${CONTEXT_BASE}/missed">${hidden("dailydirection")}<label>What should have been here?<input name="reason" required></label><button class="btn-outline">Record</button></form></details>`;
   return html;
 }
@@ -186,6 +274,18 @@ export function contextScript(page: Page): string {
 (() => {
   const base = ${JSON.stringify(CONTEXT_BASE)}, panel = document.getElementById('ctx');
   const wait = ms => new Promise(r => setTimeout(r, ms));
+  function select(id) {
+    const items = [...panel.querySelectorAll('[data-desk]')], panes = [...panel.querySelectorAll('[data-pane]')];
+    const chosen = panes.find(p => p.dataset.pane === id) || panes[0];
+    if (!chosen) return;
+    for (const p of panes) p.hidden = p !== chosen;
+    for (const b of items) {
+      const on = b.dataset.desk === chosen.dataset.pane;
+      b.setAttribute('aria-pressed', String(on));
+      if (on && b.closest('details')) b.closest('details').open = true;
+    }
+  }
+  const selected = () => decodeURIComponent(location.hash.slice(1));
   async function check(force) {
     const line = () => panel.querySelector('.ctx-status');
     const before = panel.dataset.snapshot;
@@ -201,10 +301,21 @@ export function contextScript(page: Page): string {
       const res = await fetch(base + '/panel?page=${page}');
       if (!res.ok) throw new Error('HTTP ' + res.status);
       panel.innerHTML = await res.text();
+      select(selected());
       panel.dataset.snapshot = s.snapshotId ?? '';
     } catch (e) { if (line()) line().textContent = 'Could not check for updates. Showing the last saved view.'; }
   }
-  panel.addEventListener('click', e => { if (e.target.closest('[data-ctx-update]')) check(true); });
+  panel.addEventListener('click', e => {
+    if (e.target.closest('[data-ctx-update]')) check(true);
+    const item = e.target.closest('[data-desk]');
+    if (!item) return;
+    history.replaceState(null, '', '#' + item.dataset.desk);
+    select(item.dataset.desk);
+    // On a narrow screen the detail sits below the list
+    panel.querySelector('[data-pane="' + item.dataset.desk + '"]').scrollIntoView({ block: 'nearest' });
+  });
+  addEventListener('hashchange', () => select(selected()));
+  select(selected());
   check(false);
 })();
 </script>`;

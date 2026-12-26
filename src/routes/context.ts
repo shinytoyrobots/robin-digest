@@ -2,7 +2,7 @@ import express from "express";
 import { getDb } from "../db.js";
 import { checkContext, importStatus, retryFailedJobs } from "../context/importer.js";
 import { act, acknowledge, giveFeedback, InputError, undo, type ActionInput } from "../context/questions.js";
-import { selectDirection, sinceLastVisit } from "../context/select.js";
+import { recentlyClosed, selectDirection, sinceLastVisit } from "../context/select.js";
 import { judgeConnection, savedReading, topConnection } from "../context/connections.js";
 import { parseTopic, previewTopic, saveTopic, setVisibility, unfamiliarEntries } from "../context/topics.js";
 import { getEvidence, getState, listQuestions, listTopics, setState, type Filter } from "../context/store.js";
@@ -25,7 +25,7 @@ function panel(page: Page): string {
   };
   return page === "digests"
     ? renderDigestPanel({ status, filter, groups: sinceLastVisit(filter), connection: topConnection(filter) }, ctx)
-    : renderDirectionPanel({ status, filter, direction: selectDirection(filter) }, ctx);
+    : renderDirectionPanel({ status, filter, direction: selectDirection(filter), closed: recentlyClosed(filter) }, ctx);
 }
 
 /** The private section for a page. A failure here must not take down the digest or the direction. */
@@ -46,7 +46,9 @@ function write(handler: (req: express.Request) => void, to?: string): express.Re
   return (req, res) => {
     try {
       handler(req);
-      res.redirect(303, to ?? (req.body?.page === "digests" ? "/digests" : "/dailydirection"));
+      // Keeps the question that was just acted on selected
+      const anchor = req.params.id ? `#${encodeURIComponent(String(req.params.id))}` : "";
+      res.redirect(303, to ?? (req.body?.page === "digests" ? "/digests" : `/dailydirection${anchor}`));
     } catch (err) {
       if (!(err instanceof InputError)) throw err;
       res.status(400).type("text").send(err.message);

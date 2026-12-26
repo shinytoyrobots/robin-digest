@@ -73,6 +73,17 @@ export function selectDirection(filter: Filter, today = localDay()): Direction {
   return { needsMe, resume, waiting, more };
 }
 
+/** Closed questions worth keeping in sight, newest first. */
+export function recentlyClosed(filter: Filter, limit = 5): Pick[] {
+  const topics = new Map(listTopics().map((t) => [t.id, t]));
+  return listQuestions()
+    .filter((q) => q.state === "closed")
+    .map((question) => ({ question, topic: topics.get(question.topic_id)!, why: "" }))
+    .filter(({ topic }) => (filter === "all" || topic.context === filter) && topic.visibility === "active")
+    .sort((a, b) => (b.question.last_evidence_at ?? b.question.updated_at).localeCompare(a.question.last_evidence_at ?? a.question.updated_at))
+    .slice(0, limit);
+}
+
 export interface ChangeGroup { question: Question; topic: Topic; changes: { id: number; text: string; at: string }[] }
 
 /** Unreviewed changes grouped by question, newest first. Conflicts come first and stay until settled. */

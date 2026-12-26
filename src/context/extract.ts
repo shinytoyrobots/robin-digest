@@ -3,7 +3,7 @@ import path from "path";
 import yaml from "js-yaml";
 import { config } from "../config.js";
 import { generateText } from "../lib/claude.js";
-import type { Entry, Question, QuestionState, Topic } from "./store.js";
+import { TRAIL_STEPS, type Entry, type Question, type QuestionState, type Topic, type Trail } from "./store.js";
 
 export interface Proposal {
   /** Stable ID. New questions get theirs when the result is stored, so later chunks can refer to it. */
@@ -20,6 +20,7 @@ export interface Proposal {
   waiting_on: string | null;
   check_in: string | null;
   change: string;
+  trail?: Trail;
   entry_ids: string[];
 }
 
@@ -48,6 +49,14 @@ export function isDay(v: unknown): v is string {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const d = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v);
+}
+
+function parseTrail(v: unknown): Trail {
+  const steps = (v ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(TRAIL_STEPS.flatMap((k) => {
+    const step = text(steps[k], 240);
+    return step ? [[k, step]] : [];
+  }));
 }
 
 /** Checks model output against what was sent. A bad ID fails the whole response, so the job is retried. */
@@ -86,6 +95,7 @@ export function parseProposals(raw: string, { questions, entries }: ExtractionRe
       deadline: isDay(i.deadline) ? i.deadline : null,
       waiting_on: text(i.waiting_on, 160),
       check_in: isDay(i.check_in) ? i.check_in : null,
+      trail: parseTrail(i.trail),
       entry_ids: cited,
     };
   });
