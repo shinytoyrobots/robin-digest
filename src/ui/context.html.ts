@@ -40,7 +40,7 @@ export const CONTEXT_CSS = `
 .ctx-empty{color:#525252;font-size:.8125rem;margin-bottom:1rem}
 .desk-wrap{container-type:inline-size;margin-bottom:1rem}
 .desk-title{font-size:1.5rem;font-weight:600;line-height:1.25;margin-bottom:1rem}
-.desk{display:grid;grid-template-columns:32% minmax(0,1fr);gap:5%;border-top:1px solid #161616;padding-top:1.25rem}
+.desk{display:grid;grid-template-columns:clamp(180px,30%,340px) minmax(0,1fr);gap:clamp(1.25rem,4%,3rem);border-top:1px solid #161616;padding-top:1.25rem}
 .desk-label{font:400 .6875rem/1.5 'IBM Plex Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:#525252}
 .desk nav .desk-label{margin:0 0 .5rem}
 .desk nav * + .desk-label{margin-top:1.5rem}

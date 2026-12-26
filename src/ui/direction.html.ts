@@ -17,6 +17,7 @@ export type DirectionRow = { id: number; focus_angle: string; suggestions: strin
 export type TokenAvg = { avgIn: number; avgOut: number; avgCostUsd: number; n: number };
 
 const PAGE_CSS = `${SHARED_CSS}
+body{max-width:1280px;padding-left:clamp(16px,4vw,48px);padding-right:clamp(16px,4vw,48px)}
 .date{color:#525252;font-size:.875rem;margin-top:0;margin-bottom:1rem}
 .lens{color:#525252;font-size:.875rem;margin:.5rem 0 .75rem}
 .track-section{margin:1.5rem -1rem 0;padding:1rem 1rem .25rem}
