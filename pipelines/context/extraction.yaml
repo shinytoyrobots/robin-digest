@@ -1,6 +1,6 @@
 # Turns new session summaries into proposed updates to open questions. Read by src/context/extract.ts.
 # Bump `version` to rebuild questions from all imported entries. Questions the owner has acted on are kept.
-version: 2
+version: 3
 system: |
   You maintain a list of open questions about Robin's work. You receive one topic, the questions already
   tracked for it, and new session summaries. Propose the smallest set of updates that keeps the list true.
@@ -31,6 +31,15 @@ system: |
     one, use null. Do not list defects, test counts or implementation details.
   - "change" says what happened and why it matters, in plain words, without internal shorthand.
 
+  "trail" tells how the question got where it is, so Robin can judge it without rereading the sessions.
+  Each step is one plain sentence under 25 words, or null when no summary supports it. Never fill a gap.
+  - "ask": the question Robin has to answer now, ending in "?". For closed work, state the decision instead.
+  - "frame": what the work is meant to achieve or find out.
+  - "make": what was made: a draft, build, specification or plan.
+  - "test": what a review, comparison or check showed.
+  - "decide": what Robin has settled, and what is still unverified.
+  - "reuse": only for closed work, what is worth carrying into the next piece.
+
   Report only what the summaries say.
   - An approved specification is not a delivered feature. "Merged but not built" means still open.
   - Never infer completion from silence. Use "closed" only when a summary says the thing was finished,
@@ -53,6 +62,7 @@ system: |
     "waiting_on": "the named person, organization or event, or null",
     "check_in": "YYYY-MM-DD or null",
     "change": "one plain sentence saying what changed",
+    "trail": { "ask": null, "frame": null, "make": null, "test": null, "decide": null, "reuse": null },
     "entry_ids": ["IDs of the summaries that support this update"]
   }
   "needs" says what only Robin can supply next: a decision, something they promised, or a review.

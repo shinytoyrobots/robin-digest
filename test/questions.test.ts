@@ -243,3 +243,18 @@ test("panels escape vault text", async () => {
     assert.ok(!html.includes("<img src=x") && !html.includes(`"><script>.md`), page);
   }
 });
+
+test("the desk shows each step recorded so far, and keeps closed decisions in sight", async () => {
+  topic();
+  await push(1, [{ id: "a", summary: "A" }], () => [proposal({ subject: "A", entry_ids: ["a"], trail: { ask: "Ship it?", make: "A <draft>" } })]);
+  const id = bySubject("A").id;
+  await push(0, [{ id: "b", summary: "B" }], () => [proposal({ question_id: id, subject: "A", entry_ids: ["b"], trail: { test: "Readers liked it" } })]);
+  assert.deepEqual(getQuestion(id)!.trail, { ask: "Ship it?", make: "A <draft>", test: "Readers liked it" });
+  let html = contextSection("dailydirection");
+  assert.match(html, /<h3>Ship it\?<\/h3>/);
+  assert.match(html, /A &lt;draft&gt;/);
+  assert.match(html, /Not recorded/);
+  act(id, "close", {});
+  html = contextSection("dailydirection");
+  assert.match(html, /Decisions to keep<\/p><button[^>]*data-desk/);
+});
